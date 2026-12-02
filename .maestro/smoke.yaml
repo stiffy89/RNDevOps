@@ -1,0 +1,43 @@
+# Smoke test for the RNDevOps release screen.
+#
+# Run against an installed preview or production build (not Expo Go):
+#   maestro test .maestro/
+#
+# Text selectors are regexes that must match the whole element text.
+appId: com.example.rndevops
+name: Release screen smoke test
+---
+- launchApp:
+    clearState: true
+
+# iOS: `npx expo run:ios` opens the app through an rndevops:// link, which can leave an
+# "Open in “RNDevOps”?" system dialog on top of the app. Dismiss it if it's there.
+- runFlow:
+    when:
+      visible: "Open in .*RNDevOps.*"
+    commands:
+      - tapOn: "Cancel"
+
+# The screen rendered
+- extendedWaitUntil:
+    visible: "RNDevOps"
+    timeout: 20000
+- assertVisible: "Hello from RNDevOps"   # keep in sync with RELEASE_NOTE in App.tsx
+
+# Every info row is there. Labels are uppercased by textTransform, so match case-insensitively.
+- assertVisible: "(?i)app version"
+- assertVisible: "1.0.0"
+- assertVisible: "(?i)channel"
+- assertVisible: "(?i)runtime version"
+- assertVisible: "(?i)running"
+- assertVisible: "(?i)published"
+
+- takeScreenshot: release-screen
+
+# Check for update: any of the end states the app can reach counts as a pass.
+- tapOn: "Check for update"
+- extendedWaitUntil:
+    visible: "(You are on the latest update\\.|Updates are off in development.*|Download update|Restart to apply update)"
+    timeout: 20000
+
+- takeScreenshot: after-update-check

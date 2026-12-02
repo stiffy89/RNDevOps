@@ -1,0 +1,93 @@
+name: rn-e2e
+
+# Builds a release APK, boots an Android emulator, installs the APK and runs every
+# Maestro flow in .maestro/. Called by rn-ci (PR gate) and rn-deploy (deploy gate);
+# can also be run by hand from the Actions tab.
+#
+# Android only: GitHub's Linux runners can run an emulator with hardware acceleration.
+# iOS would need macOS runners (about 10x the per-minute cost).
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  MAESTRO_VERSION: 2.13.0
+  MAESTRO_CLI_NO_ANALYTICS: 1
+  API_LEVEL: 35
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      # React Native's Android build targets JDK 17. Maestro also runs on it.
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Install
+        run: npm ci
+
+      # Generates android/ from app.json (Continuous Native Generation). It is gitignored.
+      - name: Prebuild android
+        run: npx expo prebuild --platform android --no-install
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      # Release variant: the JS bundle is embedded and no dev launcher appears, so the
+      # app opens straight to its screen. Signed with the template's debug keystore,
+      # which is fine for testing. x86_64 only, to match the emulator and halve build time.
+      - name: Build release APK
+        working-directory: android
+        run: ./gradlew assembleRelease -PreactNativeArchitectures=x86_64 --no-daemon
+
+      - name: Install Maestro
+        run: |
+          curl -fsSL "https://get.maestro.mobile.dev" | bash
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+
+      - name: Enable KVM (hardware acceleration for the emulator)
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      # The emulator runs only while `script` runs. Each script line is a separate command.
+      - name: Run Maestro flows on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ env.API_LEVEL }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: |
+            adb install -r android/app/build/outputs/apk/release/app-release.apk
+            maestro test .maestro/ --format junit --output maestro-report.xml --debug-output maestro-debug
+
+      # Screenshots from the flow, the JUnit report, and Maestro's logs and failure screenshots.
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: maestro-results
+          path: |
+            *.png
+            maestro-report.xml
+            maestro-debug/
+          if-no-files-found: ignore
+          retention-days: 14

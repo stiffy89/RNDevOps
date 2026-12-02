@@ -1,0 +1,104 @@
+name: rn-ci
+
+# Checks every PR that touches the React Native app, then publishes a
+# throwaway EAS Update for the PR branch and comments a QR code on the PR.
+
+on:
+  pull_request:
+    branches: [development, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rn-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      # React-specific checks (state/effects, performance, security, maintainability).
+      # Fails on error-severity findings only; warnings are reported but don't block.
+      - name: React Doctor
+        run: npm run react-doctor
+
+      - name: Expo doctor
+        run: npx expo-doctor@latest
+
+      - name: Bundle (android + ios)
+        run: npm run bundle:check
+
+      - name: Runtime versions (fingerprint)
+        run: |
+          ANDROID=$(npx expo-updates runtimeversion:resolve --platform android | jq -r .runtimeVersion)
+          IOS=$(npx expo-updates runtimeversion:resolve --platform ios | jq -r .runtimeVersion)
+          {
+            echo "### Runtime versions"
+            echo "| Platform | Runtime version |"
+            echo "|---|---|"
+            echo "| android | \`$ANDROID\` |"
+            echo "| ios | \`$IOS\` |"
+            echo
+            echo "If these differ from the last build, an OTA update will not reach existing installs. Run **rn-deploy** with action \`build\`."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Maestro flows on an Android emulator. This is the only place they run automatically:
+  # make "e2e / android" a required check in branch protection so a PR can't merge
+  # (and so can't deploy) unless it passes. rn-deploy doesn't re-run them after merge.
+  e2e:
+    needs: checks
+    uses: ./.github/workflows/rn-e2e.yml
+
+  preview:
+    needs: checks
+    # Secrets are not available to PRs from forks.
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Install
+        run: npm ci
+
+      - name: Publish PR preview update
+        uses: expo/expo-github-action/preview@v8
+        with:
+          command: >
+            eas update
+            --auto
+            --branch ${{ github.event.pull_request.head.ref }}
+            --environment preview
+            --non-interactive
