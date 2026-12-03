@@ -29,6 +29,15 @@
     },
     "web": {
       "favicon": "./assets/favicon.png"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "1ad3da3a-0c55-42c7-b671-d527b0ef41e6"
+      }
+    },
+    "owner": "stevencaoernox",
+    "updates": {
+      "url": "https://u.expo.dev/1ad3da3a-0c55-42c7-b671-d527b0ef41e6"
     }
   }
 }
