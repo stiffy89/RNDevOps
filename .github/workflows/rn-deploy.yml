@@ -1,19 +1,22 @@
 name: rn-deploy
 
-# Two ways to ship the React Native app:
+# Ships the React Native app with EAS.
 #
-#   update  JS/asset-only change, delivered over the air with `eas update`.
-#           Runs automatically on push:
-#             development -> channel "preview"
-#             main        -> channel "production"
+#   Push to main (e.g. merging a PR): runs the Maestro E2E tests (rn-e2e), then,
+#   if they pass, starts production builds (`eas build`) for Android and iOS.
+#   Nothing runs here on pushes to development; rn-ci runs the checks there.
 #
-#   build   New native binary with `eas build` (needed when the fingerprint
-#           runtime version changes: new native module, app.json change, SDK bump).
-#           Manual only (workflow_dispatch), optionally auto-submitted to the stores.
+#   Manual production builds also run the E2E tests first. Manual preview builds
+#   and OTA updates don't.
+#
+#   Manual (workflow_dispatch): choose
+#     update            JS/asset-only change, delivered over the air with `eas update`
+#     build             new native binary with `eas build`
+#     build-and-submit  build, then auto-submit to the stores
 
 on:
   push:
-    branches: [development, main]
+    branches: [main]
   workflow_dispatch:
     inputs:
       action:
@@ -50,7 +53,6 @@ jobs:
       - id: r
         env:
           EVENT: ${{ github.event_name }}
-          REF: ${{ github.ref_name }}
           IN_ACTION: ${{ inputs.action }}
           IN_PROFILE: ${{ inputs.profile }}
           IN_PLATFORM: ${{ inputs.platform }}
@@ -60,13 +62,10 @@ jobs:
             echo "profile=$IN_PROFILE"   >> "$GITHUB_OUTPUT"
             echo "platform=$IN_PLATFORM" >> "$GITHUB_OUTPUT"
           else
-            echo "action=update" >> "$GITHUB_OUTPUT"
-            echo "platform=all"  >> "$GITHUB_OUTPUT"
-            if [ "$REF" = "main" ]; then
-              echo "profile=production" >> "$GITHUB_OUTPUT"
-            else
-              echo "profile=preview"    >> "$GITHUB_OUTPUT"
-            fi
+            # Push to main: production builds for both platforms.
+            echo "action=build"       >> "$GITHUB_OUTPUT"
+            echo "profile=production" >> "$GITHUB_OUTPUT"
+            echo "platform=all"       >> "$GITHUB_OUTPUT"
           fi
 
   update:
@@ -105,9 +104,25 @@ jobs:
             --non-interactive
           echo "Published OTA update to channel **$PROFILE** ($PLATFORM): $MESSAGE" >> "$GITHUB_STEP_SUMMARY"
 
-  build:
+  # Maestro flows on an Android emulator and an iOS simulator, before any production
+  # build (every push to main, and manual production builds). A failure stops the build.
+  # Preview builds and OTA updates skip it.
+  e2e:
     needs: resolve
-    if: startsWith(needs.resolve.outputs.action, 'build')
+    if: startsWith(needs.resolve.outputs.action, 'build') && needs.resolve.outputs.profile == 'production'
+    uses: ./.github/workflows/rn-e2e.yml
+    with:
+      channel: ${{ needs.resolve.outputs.profile }}
+
+  build:
+    needs: [resolve, e2e]
+    # Runs when e2e passed, or was skipped because this isn't a production build.
+    # !cancelled() is needed: without it, a skipped e2e would skip this job too.
+    if: >-
+      !cancelled()
+      && needs.resolve.result == 'success'
+      && startsWith(needs.resolve.outputs.action, 'build')
+      && (needs.e2e.result == 'success' || needs.e2e.result == 'skipped')
     runs-on: ubuntu-latest
     environment: rn-${{ needs.resolve.outputs.profile }}
     steps:

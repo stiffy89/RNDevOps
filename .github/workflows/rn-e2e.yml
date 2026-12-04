@@ -1,15 +1,35 @@
 name: rn-e2e
 
-# Builds a release APK, boots an Android emulator, installs the APK and runs every
-# Maestro flow in .maestro/. Called by rn-ci (PR gate) and rn-deploy (deploy gate);
-# can also be run by hand from the Actions tab.
+# Builds a release app, starts an Android emulator and an iOS simulator, installs the app
+# on each and runs every Maestro flow in .maestro/. The two platforms run as parallel
+# jobs. Called by rn-deploy before production builds; can also be run by hand from
+# the Actions tab (say, on a PR branch before merging to main).
 #
-# Android only: GitHub's Linux runners can run an emulator with hardware acceleration.
-# iOS would need macOS runners (about 10x the per-minute cost).
+#   android  ubuntu-latest: Gradle release APK on an emulator (KVM-accelerated)
+#   ios      macos-latest:  xcodebuild release .app on a simulator (no signing needed)
+#
+# The flows take the app id from APP_ID, read from app.json, because the Android
+# package and the iOS bundle identifier can differ.
+#
+# These builds don't go through `eas build`, which is what normally bakes the update
+# channel from eas.json into the app. Without a channel, EAS Update rejects the app's
+# update check ("channel-name: Required") and the flow fails, so each job sets it in
+# app.json before prebuild. The app only checks the channel; it doesn't publish to it.
 
 on:
   workflow_call:
+    inputs:
+      channel:
+        description: "EAS Update channel the test build checks for updates"
+        type: string
+        default: preview
   workflow_dispatch:
+    inputs:
+      channel:
+        description: "EAS Update channel the test build checks for updates"
+        type: choice
+        options: [preview, production]
+        default: preview
 
 permissions:
   contents: read
@@ -18,6 +38,7 @@ env:
   MAESTRO_VERSION: 2.13.0
   MAESTRO_CLI_NO_ANALYTICS: 1
   API_LEVEL: 35
+  CHANNEL: ${{ inputs.channel || 'preview' }}
 
 jobs:
   android:
@@ -40,6 +61,16 @@ jobs:
 
       - name: Install
         run: npm ci
+
+      - name: App id
+        run: echo "APP_ID=$(node -p "require('./app.json').expo.android.package")" >> "$GITHUB_ENV"
+
+      # What `eas build` would do: see the note at the top of this file.
+      - name: Set the update channel
+        run: |
+          jq --arg ch "$CHANNEL" '.expo.updates.requestHeaders["expo-channel-name"] = $ch' app.json > app.json.tmp
+          mv app.json.tmp app.json
+          echo "Update channel: $CHANNEL"
 
       # Generates android/ from app.json (Continuous Native Generation). It is gitignored.
       - name: Prebuild android
@@ -77,17 +108,127 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
             adb install -r android/app/build/outputs/apk/release/app-release.apk
-            maestro test .maestro/ --format junit --output maestro-report.xml --debug-output maestro-debug
+            maestro test .maestro/ -e APP_ID=$APP_ID --format junit --output maestro-report.xml --debug-output maestro-debug
 
       # Screenshots from the flow, the JUnit report, and Maestro's logs and failure screenshots.
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: maestro-results
+          name: maestro-results-android
+          # Maestro may save screenshots and logs under ~/.maestro/tests/ instead of the
+          # working directory, so collect both.
           path: |
             *.png
+            .maestro/*.png
             maestro-report.xml
             maestro-debug/
+            ~/.maestro/tests/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  ios:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      # Maestro's iOS driver can take a while to start on a cold CI simulator (ms).
+      MAESTRO_DRIVER_STARTUP_TIMEOUT: 180000
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      # Maestro runs on Java.
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+
+      # The runner image has several Xcodes installed; use the newest stable one.
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Install
+        run: npm ci
+
+      - name: App id
+        run: echo "APP_ID=$(node -p "require('./app.json').expo.ios.bundleIdentifier")" >> "$GITHUB_ENV"
+
+      # What `eas build` would do: see the note at the top of this file.
+      - name: Set the update channel
+        run: |
+          jq --arg ch "$CHANNEL" '.expo.updates.requestHeaders["expo-channel-name"] = $ch' app.json > app.json.tmp
+          mv app.json.tmp app.json
+          echo "Update channel: $CHANNEL"
+
+      # Generates ios/ from app.json and runs `pod install`. ios/ is gitignored.
+      - name: Prebuild ios
+        run: npx expo prebuild --platform ios
+
+      # Release configuration: the JS bundle is embedded, like the Android release APK.
+      # Simulator builds don't need a certificate or provisioning profile.
+      # arm64 only: macos-latest runners are Apple silicon, so the simulator is arm64.
+      - name: Build release app for the simulator
+        run: |
+          xcodebuild \
+            -workspace ios/RNDevOps.xcworkspace \
+            -scheme RNDevOps \
+            -configuration Release \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath ios/build \
+            ARCHS=arm64 \
+            CODE_SIGNING_ALLOWED=NO \
+            -quiet \
+            build
+
+      # Picks an iPhone from the newest iOS runtime on the image, so this doesn't
+      # break when the runner image changes which devices it ships.
+      - name: Boot a simulator
+        run: |
+          UDID=$(xcrun simctl list devices available --json | jq -r '
+            [.devices | to_entries[]
+              | select(.key | contains("iOS"))
+              | .value[] | select(.name | startswith("iPhone"))]
+            | last | .udid // empty')
+          if [ -z "$UDID" ]; then
+            echo "No available iPhone simulator found:"
+            xcrun simctl list devices available
+            exit 1
+          fi
+          echo "Booting $(xcrun simctl list devices | grep "$UDID")"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          echo "SIM_UDID=$UDID" >> "$GITHUB_ENV"
+
+      - name: Install app on the simulator
+        run: xcrun simctl install "$SIM_UDID" ios/build/Build/Products/Release-iphonesimulator/RNDevOps.app
+
+      - name: Install Maestro
+        run: |
+          curl -fsSL "https://get.maestro.mobile.dev" | bash
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+
+      - name: Run Maestro flows on the simulator
+        run: maestro --device "$SIM_UDID" test .maestro/ -e APP_ID="$APP_ID" --format junit --output maestro-report.xml --debug-output maestro-debug
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: maestro-results-ios
+          # Maestro may save screenshots and logs under ~/.maestro/tests/ instead of the
+          # working directory, so collect both.
+          path: |
+            *.png
+            .maestro/*.png
+            maestro-report.xml
+            maestro-debug/
+            ~/.maestro/tests/
           if-no-files-found: ignore
           retention-days: 14
