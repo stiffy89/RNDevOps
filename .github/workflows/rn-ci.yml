@@ -42,7 +42,7 @@ jobs:
       # React-specific checks (state/effects, performance, security, maintainability).
       # Fails on error-severity findings only; warnings are reported but don't block.
       - name: React Doctor
-        run: npm run react-doctor
+        run: npm run lint:react
 
       - name: Expo doctor
         run: npx expo-doctor@latest
