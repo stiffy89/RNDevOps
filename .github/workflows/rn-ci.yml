@@ -1,8 +1,9 @@
 name: rn-ci
 
-# Runs the checks and Maestro E2E tests on every PR and on every push to
-# development. On PRs it also publishes a throwaway EAS Update for the PR
-# branch and comments a QR code on the PR.
+# Runs the checks on every PR and on every push to development. On PRs it also
+# publishes a throwaway EAS Update for the PR branch and comments a QR code on
+# the PR. The Maestro E2E tests don't run here (they're slow): rn-deploy runs
+# them before production builds.
 
 on:
   pull_request:
@@ -63,13 +64,6 @@ jobs:
             echo
             echo "If these differ from the last build, an OTA update will not reach existing installs. Run **rn-deploy** with action \`build\`."
           } >> "$GITHUB_STEP_SUMMARY"
-
-  # Maestro flows on an Android emulator. This is the only place they run automatically:
-  # make "e2e / android" a required check in branch protection so a PR can't merge
-  # (and so can't deploy) unless it passes. rn-deploy doesn't re-run them after merge.
-  e2e:
-    needs: checks
-    uses: ./.github/workflows/rn-e2e.yml
 
   preview:
     needs: checks

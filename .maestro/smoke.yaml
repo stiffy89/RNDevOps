@@ -1,10 +1,12 @@
 # Smoke test for the RNDevOps release screen.
 #
-# Run against an installed preview or production build (not Expo Go):
-#   maestro test .maestro/
+# Run against an installed preview or production build (not Expo Go). Pass the app id:
+# the Android package or the iOS bundle identifier from app.json.
+#   maestro test .maestro/ -e APP_ID=com.example.rndevops      # Android
+#   maestro test .maestro/ -e APP_ID=com.stevencao.rndevops    # iOS
 #
 # Text selectors are regexes that must match the whole element text.
-appId: com.example.rndevops
+appId: ${APP_ID}
 name: Release screen smoke test
 ---
 - launchApp:
