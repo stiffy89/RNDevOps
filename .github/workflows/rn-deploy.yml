@@ -1,19 +1,19 @@
 name: rn-deploy
 
-# Two ways to ship the React Native app:
+# Ships the React Native app with EAS.
 #
-#   update  JS/asset-only change, delivered over the air with `eas update`.
-#           Runs automatically on push:
-#             development -> channel "preview"
-#             main        -> channel "production"
+#   Push to main (e.g. merging a PR): starts production builds (`eas build`)
+#   for Android and iOS. Nothing runs here on pushes to development; rn-ci runs
+#   the checks and Maestro tests there.
 #
-#   build   New native binary with `eas build` (needed when the fingerprint
-#           runtime version changes: new native module, app.json change, SDK bump).
-#           Manual only (workflow_dispatch), optionally auto-submitted to the stores.
+#   Manual (workflow_dispatch): choose
+#     update            JS/asset-only change, delivered over the air with `eas update`
+#     build             new native binary with `eas build`
+#     build-and-submit  build, then auto-submit to the stores
 
 on:
   push:
-    branches: [development, main]
+    branches: [main]
   workflow_dispatch:
     inputs:
       action:
@@ -50,7 +50,6 @@ jobs:
       - id: r
         env:
           EVENT: ${{ github.event_name }}
-          REF: ${{ github.ref_name }}
           IN_ACTION: ${{ inputs.action }}
           IN_PROFILE: ${{ inputs.profile }}
           IN_PLATFORM: ${{ inputs.platform }}
@@ -60,13 +59,10 @@ jobs:
             echo "profile=$IN_PROFILE"   >> "$GITHUB_OUTPUT"
             echo "platform=$IN_PLATFORM" >> "$GITHUB_OUTPUT"
           else
-            echo "action=update" >> "$GITHUB_OUTPUT"
-            echo "platform=all"  >> "$GITHUB_OUTPUT"
-            if [ "$REF" = "main" ]; then
-              echo "profile=production" >> "$GITHUB_OUTPUT"
-            else
-              echo "profile=preview"    >> "$GITHUB_OUTPUT"
-            fi
+            # Push to main: production builds for both platforms.
+            echo "action=build"       >> "$GITHUB_OUTPUT"
+            echo "profile=production" >> "$GITHUB_OUTPUT"
+            echo "platform=all"       >> "$GITHUB_OUTPUT"
           fi
 
   update:

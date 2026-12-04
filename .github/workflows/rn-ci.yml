@@ -1,11 +1,14 @@
 name: rn-ci
 
-# Checks every PR that touches the React Native app, then publishes a
-# throwaway EAS Update for the PR branch and comments a QR code on the PR.
+# Runs the checks and Maestro E2E tests on every PR and on every push to
+# development. On PRs it also publishes a throwaway EAS Update for the PR
+# branch and comments a QR code on the PR.
 
 on:
   pull_request:
     branches: [development, main]
+  push:
+    branches: [development]
   workflow_dispatch:
 
 permissions:

@@ -34,7 +34,7 @@ If you change `RELEASE_NOTE` in [App.tsx](App.tsx), update the matching line in 
 
 ### In CI
 
-[rn-e2e.yml](.github/workflows/rn-e2e.yml) builds a release APK, boots an Android emulator, installs the APK and runs `maestro test .maestro/`. It takes about 15–20 minutes and needs no secrets. It runs as part of **rn-ci**, after the checks pass, on every PR. Make it a required check so a failing PR can't merge. Merging is the gate: rn-deploy doesn't re-run the tests after merge. To run them on demand (say, before a manual build), use **Run workflow** on rn-e2e in the Actions tab.
+[rn-e2e.yml](.github/workflows/rn-e2e.yml) builds a release APK, boots an Android emulator, installs the APK and runs `maestro test .maestro/`. It takes about 15–20 minutes and needs no secrets. It runs as part of **rn-ci**, after the checks pass, on every PR and every push to `development`. Make it a required check so a failing PR can't merge. Merging is the gate: rn-deploy doesn't re-run the tests after a merge to `main`. To run them on demand (say, before a manual build), use **Run workflow** on rn-e2e in the Actions tab.
 
 Each run uploads a `maestro-results` artifact with the screenshots, a JUnit report and Maestro's logs. Download it from the run's summary page to see why a flow failed.
 
@@ -45,10 +45,11 @@ PR ──► rn-ci ──► lint · typecheck · expo-doctor · bundle · runti
                 ├─► rn-e2e: Maestro flows on an Android emulator   (required check)
                 └─► eas update --branch <pr-branch>   → QR code comment on the PR
 
-push development ──► rn-deploy ──► eas update --channel preview      (OTA to internal testers)
-push main        ──► rn-deploy ──► eas update --channel production   (OTA to store users)
+push development ──► rn-ci ──► the same checks + rn-e2e   (no deploy)
+push main        ──► rn-deploy ──► eas build --profile production --platform all
 
-manual (Run workflow) ──► rn-deploy ──► eas build --profile preview|production [--auto-submit]
+manual (Run workflow) ──► rn-deploy ──► eas update  --channel preview|production
+                                    └─► eas build   --profile preview|production [--auto-submit]
 ```
 
 There are two kinds of release:
@@ -58,7 +59,7 @@ There are two kinds of release:
 | Ships | JS bundle + assets | New .apk/.aab/.ipa |
 | When | Any JS/TS/asset change | A native change: new native module, `app.json` change, SDK bump |
 | Speed | About 1 minute; users get it on the next launch | 10–30 min on EAS servers, then install or store review |
-| Trigger here | Automatic on push | Manual `workflow_dispatch` |
+| Trigger here | Manual `workflow_dispatch` | Automatic on push to `main` (production), or manual |
 
 ### Runtime version (why the fingerprint matters)
 
@@ -105,6 +106,6 @@ A build made with profile X listens on channel X. `eas update --channel X` reach
 ## Trying the loop
 
 1. Run **rn-deploy** → action `build`, profile `preview`, platform `android`. Install the APK from the link on expo.dev.
-2. Change `RELEASE_NOTE` in `App.tsx`, open a PR to `development`, and merge it.
-3. `rn-deploy` publishes to the `preview` channel. Close and reopen the app twice (the first launch downloads, the second runs it), or tap **Check for update**. The **Running** row switches from "Embedded bundle" to "OTA update …".
+2. Change `RELEASE_NOTE` in `App.tsx`, open a PR to `development`, and merge it. rn-ci runs the checks and Maestro tests again on `development`.
+3. Run **rn-deploy** → action `update`, profile `preview` (choose `development` in "Use workflow from") to publish to the `preview` channel. Close and reopen the app twice (the first launch downloads, the second runs it), or tap **Check for update**. The **Running** row switches from "Embedded bundle" to "OTA update …".
 4. To roll back, republish an earlier update from expo.dev → Updates (or `npx eas-cli@latest update:republish`, see `--help`).

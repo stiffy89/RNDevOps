@@ -1,7 +1,7 @@
 name: rn-e2e
 
 # Builds a release APK, boots an Android emulator, installs the APK and runs every
-# Maestro flow in .maestro/. Called by rn-ci (PR gate) and rn-deploy (deploy gate);
+# Maestro flow in .maestro/. Called by rn-ci (on PRs and pushes to development);
 # can also be run by hand from the Actions tab.
 #
 # Android only: GitHub's Linux runners can run an emulator with hardware acceleration.
