@@ -40,6 +40,9 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      - name: UnitTests
+        run: npm run test
+
       # React-specific checks (state/effects, performance, security, maintainability).
       # Fails on error-severity findings only; warnings are reported but don't block.
       - name: React Doctor

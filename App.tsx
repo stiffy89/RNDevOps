@@ -14,6 +14,11 @@ import {
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
+import { getDeviceInfo } from './modules/device-info';
+
+// Values can't change while the app runs, so read them once.
+const device = getDeviceInfo();
+
 // Bump this string and push to see an over-the-air update arrive.
 const RELEASE_NOTE = 'Hello from RNDevOps';
 
@@ -46,6 +51,7 @@ function ReleaseScreen() {
     checkError,
   } = Updates.useUpdates();
   const [message, setMessage] = useState<string | null>(null);
+  const [buttonText, setButtonText] = useState<string>('Press Me')
 
   const busy = isChecking || isDownloading;
 
@@ -67,6 +73,15 @@ function ReleaseScreen() {
     }
   }
 
+  function changeTextPressed() {
+    if (buttonText == 'Press Me'){
+      setButtonText('I have been pressed')
+    }
+    else {
+      setButtonText('Press Me')
+    }
+  }
+
   return (
     <SafeAreaView style={styles.safe}>
       <ScrollView contentContainerStyle={styles.container}>
@@ -76,6 +91,14 @@ function ReleaseScreen() {
         <Text className="text-4xl font-bold text-red-500">Text from native wind</Text>
         <View style={styles.card}>
           <Row label="App version" value={Constants.expoConfig?.version ?? 'unknown'} />
+          <Row
+            label="Native build (DeviceInfo module)"
+            value={`${device.appVersion} (${device.buildNumber})`}
+          />
+          <Row
+            label="Device"
+            value={`${device.model} · ${device.systemName} ${device.systemVersion}`}
+          />
           <Row label="Channel" value={currentlyRunning.channel ?? 'none (dev)'} />
           <Row label="Runtime version" value={currentlyRunning.runtimeVersion ?? 'none (dev)'} />
           <Row
@@ -91,6 +114,15 @@ function ReleaseScreen() {
             value={currentlyRunning.createdAt ? currentlyRunning.createdAt.toLocaleString() : '—'}
           />
         </View>
+        <Pressable
+            style={[styles.button, busy && styles.buttonDisabled]}
+            onPress={changeTextPressed}
+            disabled={busy}
+          >
+            <Text style={styles.buttonText}>
+              {buttonText}
+            </Text>
+          </Pressable>
 
         {isUpdatePending ? (
           <Pressable style={styles.button} onPress={() => Updates.reloadAsync()}>
