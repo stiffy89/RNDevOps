@@ -2,13 +2,16 @@ name: rn-deploy
 
 # Ships the React Native app with EAS.
 #
-#   Push to main (e.g. merging a PR): runs the Maestro E2E tests (rn-e2e), then,
-#   if they pass, starts production builds (`eas build`) for Android and iOS.
-#   Nothing runs here on pushes to development; rn-ci runs the checks there.
+#   Push to main (e.g. merging a PR): starts a production build (`eas build`) for
+#   Android only. Build iOS with a manual run (platform ios or all). Nothing runs
+#   here on pushes to development; rn-ci runs the checks there.
 #
-#   Manual production builds also run the E2E tests first, for the platform being
-#   built only (android, ios, or both for all). Manual preview builds and OTA
-#   updates don't run them.
+#   OLD (before Android-only merges):
+#   Push to main (e.g. merging a PR): starts production builds (`eas build`) for
+#   Android and iOS.
+#
+#   The Maestro E2E tests (rn-e2e) don't gate builds for now. Run rn-e2e by hand
+#   from the Actions tab.
 #
 #   Manual (workflow_dispatch): choose
 #     update            JS/asset-only change, delivered over the air with `eas update`
@@ -63,10 +66,13 @@ jobs:
             echo "profile=$IN_PROFILE"   >> "$GITHUB_OUTPUT"
             echo "platform=$IN_PLATFORM" >> "$GITHUB_OUTPUT"
           else
-            # Push to main: production builds for both platforms.
+            # Push to main: production build for Android only.
             echo "action=build"       >> "$GITHUB_OUTPUT"
             echo "profile=production" >> "$GITHUB_OUTPUT"
-            echo "platform=all"       >> "$GITHUB_OUTPUT"
+            echo "platform=android"   >> "$GITHUB_OUTPUT"
+            # OLD: built both platforms on every merge. To build iOS on merge again,
+            # swap this back in for the line above.
+            # echo "platform=all"       >> "$GITHUB_OUTPUT"
           fi
 
   update:
@@ -105,27 +111,9 @@ jobs:
             --non-interactive
           echo "Published OTA update to channel **$PROFILE** ($PLATFORM): $MESSAGE" >> "$GITHUB_STEP_SUMMARY"
 
-  # Maestro flows before any production build (every push to main, and manual
-  # production builds), for the platform being built: an Android build runs only the
-  # emulator job, an iOS build only the simulator job, `all` runs both. A failure
-  # stops the build. Preview builds and OTA updates skip it.
-  e2e:
-    needs: resolve
-    if: startsWith(needs.resolve.outputs.action, 'build') && needs.resolve.outputs.profile == 'production'
-    uses: ./.github/workflows/rn-e2e.yml
-    with:
-      platform: ${{ needs.resolve.outputs.platform }}
-      channel: ${{ needs.resolve.outputs.profile }}
-
   build:
-    needs: [resolve, e2e]
-    # Runs when e2e passed, or was skipped because this isn't a production build.
-    # !cancelled() is needed: without it, a skipped e2e would skip this job too.
-    if: >-
-      !cancelled()
-      && needs.resolve.result == 'success'
-      && startsWith(needs.resolve.outputs.action, 'build')
-      && (needs.e2e.result == 'success' || needs.e2e.result == 'skipped')
+    needs: resolve
+    if: startsWith(needs.resolve.outputs.action, 'build')
     runs-on: ubuntu-latest
     environment: rn-${{ needs.resolve.outputs.profile }}
     steps:

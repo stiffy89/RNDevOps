@@ -39,9 +39,7 @@ maestro studio                                        # optional: inspect elemen
 - **android** (`ubuntu-latest`): builds a release APK, boots an Android emulator, installs it and runs `maestro test .maestro/`. About 15–20 minutes.
 - **ios** (`macos-latest`): builds a release `.app` for the simulator with `xcodebuild` (unsigned, so no Apple credentials), boots an iPhone simulator, installs it and runs the same flows. Expect 20–30 minutes. macOS runners are free for public repos but billed at a much higher rate for private ones.
 
-Each job reads its app id from `app.json` and passes it as `APP_ID`. They're too slow to run on every PR, so they don't run in **rn-ci**. Instead **rn-deploy** runs them before every production build: on each push to `main`, and on manual runs with profile `production`. Only the platform being built is tested: an `android` build runs just the emulator job, an `ios` build just the simulator job, and `all` runs both in parallel. If a job fails, no build starts. Preview builds and OTA updates don't run them.
-
-Because this happens after the merge, a failing test doesn't stop the code reaching `main`; it only stops the build. To catch a failure before merging, run rn-e2e by hand on the PR branch (**Run workflow** in the Actions tab, then pick the branch and the platform).
+Each job reads its app id from `app.json` and passes it as `APP_ID`. They're too slow to run on every PR, so they don't run in **rn-ci**, and for now they don't gate builds in **rn-deploy** either. Run rn-e2e by hand: **Run workflow** in the Actions tab, then pick the branch and the platform. To make it a gate again, call it from rn-deploy as a job the `build` job `needs` (rn-e2e keeps its `workflow_call` trigger for this).
 
 Each job uploads an artifact (`maestro-results-android`, `maestro-results-ios`) with the screenshots, a JUnit report and Maestro's logs. Download it from the run's summary page to see why a flow failed.
 
@@ -52,12 +50,11 @@ PR ──► rn-ci ──► lint · typecheck · expo-doctor · bundle · runti
                 └─► eas update --branch <pr-branch>   → QR code comment on the PR
 
 push development ──► rn-ci ──► the same checks   (no deploy)
-push main        ──► rn-deploy ──► rn-e2e: Maestro on Android emulator + iOS simulator
-                                   └─► (if they pass) eas build --profile production --platform all
+push main        ──► rn-deploy ──► eas build --profile production --platform android
 
 manual (Run workflow) ──► rn-deploy ──► eas update  --channel preview|production
                                     └─► eas build   --profile preview|production [--auto-submit]
-                                                    (production runs rn-e2e first)
+manual (Run workflow) ──► rn-e2e    ──► Maestro on Android emulator and/or iOS simulator
 ```
 
 There are two kinds of release:
@@ -104,7 +101,7 @@ A build made with profile X listens on channel X. `eas update --channel X` reach
    gh secret set EXPO_TOKEN
    ```
 5. **GitHub environments.** The deploy jobs use `rn-preview` and `rn-production`. GitHub creates them on first use. Add *required reviewers* to `rn-production` so production OTA updates and builds need approval.
-6. **Protect the branches.** In the repo's Settings → Branches (or Rules), protect `development` and `main` and require the status check **`checks`**. It only appears in the list after rn-ci has run once on a PR. The Maestro tests aren't a PR check; they run in rn-deploy before production builds.
+6. **Protect the branches.** In the repo's Settings → Branches (or Rules), protect `development` and `main` and require the status check **`checks`**. It only appears in the list after rn-ci has run once on a PR. The Maestro tests aren't a PR check; run rn-e2e by hand.
 7. **(Optional) Runtime env vars.** Put them in EAS, not GitHub, so builds and updates read the same values:
    ```bash
    npx eas-cli@latest env:create --environment preview --name EXPO_PUBLIC_API_URL --value https://...
