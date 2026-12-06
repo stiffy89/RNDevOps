@@ -1,12 +1,16 @@
 name: rn-e2e
 
-# Builds a release app, starts an Android emulator and an iOS simulator, installs the app
-# on each and runs every Maestro flow in .maestro/. The two platforms run as parallel
-# jobs. Called by rn-deploy before production builds; can also be run by hand from
-# the Actions tab (say, on a PR branch before merging to main).
+# Builds a release app, starts an Android emulator and/or an iOS simulator, installs the
+# app and runs every Maestro flow in .maestro/. Called by rn-deploy before production
+# builds; can also be run by hand from the Actions tab (say, on a PR branch before
+# merging to main).
 #
 #   android  ubuntu-latest: Gradle release APK on an emulator (KVM-accelerated)
 #   ios      macos-latest:  xcodebuild release .app on a simulator (no signing needed)
+#
+# The `platform` input picks the jobs: android, ios, or all (both, in parallel).
+# rn-deploy passes the platform it's about to build, so an Android-only build
+# doesn't wait for (or pay for) the macOS job.
 #
 # The flows take the app id from APP_ID, read from app.json, because the Android
 # package and the iOS bundle identifier can differ.
@@ -19,12 +23,21 @@ name: rn-e2e
 on:
   workflow_call:
     inputs:
+      platform:
+        description: "Which platform's tests to run: android, ios or all"
+        type: string
+        default: all
       channel:
         description: "EAS Update channel the test build checks for updates"
         type: string
         default: preview
   workflow_dispatch:
     inputs:
+      platform:
+        description: "Which platform's tests to run"
+        type: choice
+        options: [all, android, ios]
+        default: all
       channel:
         description: "EAS Update channel the test build checks for updates"
         type: choice
@@ -42,6 +55,7 @@ env:
 
 jobs:
   android:
+    if: inputs.platform == 'android' || inputs.platform == 'all'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -128,6 +142,7 @@ jobs:
           retention-days: 14
 
   ios:
+    if: inputs.platform == 'ios' || inputs.platform == 'all'
     runs-on: macos-latest
     timeout-minutes: 60
     env:

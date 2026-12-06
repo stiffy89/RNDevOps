@@ -6,8 +6,9 @@ name: rn-deploy
 #   if they pass, starts production builds (`eas build`) for Android and iOS.
 #   Nothing runs here on pushes to development; rn-ci runs the checks there.
 #
-#   Manual production builds also run the E2E tests first. Manual preview builds
-#   and OTA updates don't.
+#   Manual production builds also run the E2E tests first, for the platform being
+#   built only (android, ios, or both for all). Manual preview builds and OTA
+#   updates don't run them.
 #
 #   Manual (workflow_dispatch): choose
 #     update            JS/asset-only change, delivered over the air with `eas update`
@@ -104,14 +105,16 @@ jobs:
             --non-interactive
           echo "Published OTA update to channel **$PROFILE** ($PLATFORM): $MESSAGE" >> "$GITHUB_STEP_SUMMARY"
 
-  # Maestro flows on an Android emulator and an iOS simulator, before any production
-  # build (every push to main, and manual production builds). A failure stops the build.
-  # Preview builds and OTA updates skip it.
+  # Maestro flows before any production build (every push to main, and manual
+  # production builds), for the platform being built: an Android build runs only the
+  # emulator job, an iOS build only the simulator job, `all` runs both. A failure
+  # stops the build. Preview builds and OTA updates skip it.
   e2e:
     needs: resolve
     if: startsWith(needs.resolve.outputs.action, 'build') && needs.resolve.outputs.profile == 'production'
     uses: ./.github/workflows/rn-e2e.yml
     with:
+      platform: ${{ needs.resolve.outputs.platform }}
       channel: ${{ needs.resolve.outputs.profile }}
 
   build:

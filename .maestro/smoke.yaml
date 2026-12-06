@@ -2,7 +2,7 @@
 #
 # Run against an installed preview or production build (not Expo Go). Pass the app id:
 # the Android package or the iOS bundle identifier from app.json.
-#   maestro test .maestro/ -e APP_ID=com.example.rndevops      # Android
+#   maestro test .maestro/ -e APP_ID=com.stevencao.rndevops    # Android
 #   maestro test .maestro/ -e APP_ID=com.stevencao.rndevops    # iOS
 #
 # Text selectors are regexes that must match the whole element text.
@@ -36,10 +36,22 @@ name: Release screen smoke test
 
 - takeScreenshot: release-screen
 
-# Check for update: any of the end states the app can reach counts as a pass.
-- tapOn: "Check for update"
+# The app checks for updates by itself on launch. While that runs, the button shows a
+# spinner with no label, so wait until it shows one of its labels again.
 - extendedWaitUntil:
-    visible: "(You are on the latest update\\.|Updates are off in development.*|Download update|Restart to apply update)"
-    timeout: 20000
+    visible: "(Check for update|Download update|Restart to apply update)"
+    timeout: 60000
+
+# If the launch check already found an update, the button says "Download update" or
+# "Restart to apply update", which counts as a pass. Otherwise tap it and check again;
+# any of the end states the app can reach counts as a pass.
+- runFlow:
+    when:
+      visible: "Check for update"
+    commands:
+      - tapOn: "Check for update"
+      - extendedWaitUntil:
+          visible: "(You are on the latest update\\.|Updates are off in development.*|Download update|Restart to apply update)"
+          timeout: 20000
 
 - takeScreenshot: after-update-check

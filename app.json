@@ -18,7 +18,7 @@
       }
     },
     "android": {
-      "package": "com.example.rndevops",
+      "package": "com.stevencao.rndevops",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/android-icon-foreground.png",

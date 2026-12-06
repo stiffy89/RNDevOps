@@ -34,14 +34,14 @@ maestro studio                                        # optional: inspect elemen
 
 ### In CI
 
-[rn-e2e.yml](.github/workflows/rn-e2e.yml) runs two jobs in parallel. Neither needs secrets:
+[rn-e2e.yml](.github/workflows/rn-e2e.yml) has one job per platform. Neither needs secrets:
 
 - **android** (`ubuntu-latest`): builds a release APK, boots an Android emulator, installs it and runs `maestro test .maestro/`. About 15–20 minutes.
 - **ios** (`macos-latest`): builds a release `.app` for the simulator with `xcodebuild` (unsigned, so no Apple credentials), boots an iPhone simulator, installs it and runs the same flows. Expect 20–30 minutes. macOS runners are free for public repos but billed at a much higher rate for private ones.
 
-Each job reads its app id from `app.json` and passes it as `APP_ID`. They're too slow to run on every PR, so they don't run in **rn-ci**. Instead **rn-deploy** runs them before every production build: on each push to `main`, and on manual runs with profile `production`. If either job fails, no build starts. Preview builds and OTA updates don't run them.
+Each job reads its app id from `app.json` and passes it as `APP_ID`. They're too slow to run on every PR, so they don't run in **rn-ci**. Instead **rn-deploy** runs them before every production build: on each push to `main`, and on manual runs with profile `production`. Only the platform being built is tested: an `android` build runs just the emulator job, an `ios` build just the simulator job, and `all` runs both in parallel. If a job fails, no build starts. Preview builds and OTA updates don't run them.
 
-Because this happens after the merge, a failing test doesn't stop the code reaching `main`; it only stops the build. To catch a failure before merging, run rn-e2e by hand on the PR branch (**Run workflow** in the Actions tab, then pick the branch).
+Because this happens after the merge, a failing test doesn't stop the code reaching `main`; it only stops the build. To catch a failure before merging, run rn-e2e by hand on the PR branch (**Run workflow** in the Actions tab, then pick the branch and the platform).
 
 Each job uploads an artifact (`maestro-results-android`, `maestro-results-ios`) with the screenshots, a JUnit report and Maestro's logs. Download it from the run's summary page to see why a flow failed.
 
