@@ -2,8 +2,8 @@ name: rn-ci
 
 # Runs the checks on every PR and on every push to development. On PRs it also
 # publishes a throwaway EAS Update for the PR branch and comments a QR code on
-# the PR. The Maestro E2E tests don't run here (they're slow): rn-deploy runs
-# them before production builds.
+# the PR. The Maestro E2E tests don't run here (they're slow): run rn-e2e by
+# hand from the Actions tab.
 
 on:
   pull_request:

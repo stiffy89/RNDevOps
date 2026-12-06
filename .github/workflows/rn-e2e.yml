@@ -1,16 +1,14 @@
 name: rn-e2e
 
 # Builds a release app, starts an Android emulator and/or an iOS simulator, installs the
-# app and runs every Maestro flow in .maestro/. Called by rn-deploy before production
-# builds; can also be run by hand from the Actions tab (say, on a PR branch before
-# merging to main).
+# app and runs every Maestro flow in .maestro/. Run it by hand from the Actions tab
+# (say, on a PR branch before merging to main). rn-deploy doesn't call it for now; the
+# workflow_call trigger is kept so it can gate builds again later.
 #
 #   android  ubuntu-latest: Gradle release APK on an emulator (KVM-accelerated)
 #   ios      macos-latest:  xcodebuild release .app on a simulator (no signing needed)
 #
 # The `platform` input picks the jobs: android, ios, or all (both, in parallel).
-# rn-deploy passes the platform it's about to build, so an Android-only build
-# doesn't wait for (or pay for) the macOS job.
 #
 # The flows take the app id from APP_ID, read from app.json, because the Android
 # package and the iOS bundle identifier can differ.
